@@ -2,6 +2,7 @@ import path from "path";
 import { NodeSSH } from "node-ssh";
 import type {
   NodeSSH as SSH,
+  SSHExecCommandResponse,
   SSHGetPutDirectoryOptions,
   SSHPutFilesOptions,
 } from "node-ssh";
@@ -234,13 +235,13 @@ export async function sshPutFiles(payload: ParamsPutFiles): Promise<void> {
  *
  * @category SSH
  * @param payload - The connected client, command, working directory, and output callbacks.
- * @returns A promise that resolves after the command completes.
+ * @returns The command result, including stdout, stderr, exit code and signal.
  */
 export async function sshExecCommand(
   payload: ParamsExecCommand,
-): Promise<void> {
+): Promise<SSHExecCommandResponse> {
   const { ssh, cwd, command, onStdout, onStderr } = payload;
-  await ssh.execCommand(command, {
+  return ssh.execCommand(command, {
     cwd,
     onStdout(chunk) {
       if (typeof onStdout === "function") {
