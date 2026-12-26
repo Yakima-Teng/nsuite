@@ -595,3 +595,30 @@ test("offline resume records survive failures and isolate concurrent calls", asy
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test(
+  "uploadDirToQiniuOSS normalizes Windows drive letter case in keys",
+  { skip: process.platform !== "win32" },
+  async () => {
+    const lowerDrivePath = __dirname.replace(
+      /^([A-Za-z]):/,
+      (_, d: string) => d.toLowerCase() + ":",
+    );
+    const res = await uploadDirToQiniuOSS({
+      config,
+      mac,
+      bucket: "offline",
+      baseUrl: "https://example.invalid",
+      keyPrefix: KEY_PREFIX,
+      localPath: lowerDrivePath,
+      recursive: false,
+      dryRun: true,
+    });
+    assert.strictEqual(res.allPaths.length > 0, true);
+    for (const item of res.allPaths) {
+      assert.strictEqual(item.key.startsWith(`${KEY_PREFIX}/`), true, item.key);
+      assert.strictEqual(/^[a-zA-Z]:/.test(item.key), false, item.key);
+      assert.strictEqual(item.key.startsWith("./"), false, item.key);
+    }
+  },
+);

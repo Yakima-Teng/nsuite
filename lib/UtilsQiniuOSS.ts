@@ -845,7 +845,11 @@ export async function uploadLocalFileToQiniuOSS(
  * @ignore
  */
 const normalizePath = (filePath: string): string => {
-  return filePath.replace(/\\/g, "/");
+  // Windows 盘符大小写可能不一致（如 localPath 为 c:、glob 返回 C:），
+  // 统一大写盘符后再做前缀替换，避免绝对路径残留进 OSS key。
+  return filePath
+    .replace(/\\/g, "/")
+    .replace(/^([a-z]):/, (_, drive: string) => drive.toUpperCase() + ":");
 };
 
 /**
