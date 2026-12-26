@@ -55,6 +55,8 @@ async function waitForVersion(
   await retry(async (signal) => {
     const url = `${registry}/${name}/${version}?t=${Date.now()}`;
     const response = await fetch(url, { signal });
+    if (response.status === 404)
+      throw new Error("目标版本暂不可见（HTTP 404）");
     if (!response.ok) throw new Error(`查询版本失败 HTTP ${response.status}`);
     const data = (await response.json()) as { version?: string };
     if (data.version !== version) throw new Error("目标版本尚未生效");
@@ -62,28 +64,45 @@ async function waitForVersion(
 }
 
 async function syncNpmMirror(name: string, version: string) {
-  const deadline = Date.now() + 60_000;
+  const npmRegistry = "https://registry.npmjs.org";
+  let startedAt = Date.now();
+  let stage = `npm 官方源 ${npmRegistry} 尚未确认版本，未提交镜像同步`;
   try {
-    await waitForVersion("https://registry.npmjs.org", name, version, deadline);
-    const logId = await retry(async (signal) => {
-      const response = await fetch(`${mirror}/${name}/sync`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: "{}",
-        signal,
-      });
-      if (!response.ok) throw new Error(`提交同步失败 HTTP ${response.status}`);
-      const data = (await response.json()) as { ok?: boolean; logId?: string };
-      if (!data.ok || !data.logId) throw new Error("镜像未返回同步任务编号");
-      return data.logId;
-    }, deadline, 3);
+    await waitForVersion(npmRegistry, name, version, startedAt + 180_000);
+
+    startedAt = Date.now();
+    const deadline = startedAt + 60_000;
+    stage = `镜像 ${mirror} 同步提交失败`;
+    const logId = await retry(
+      async (signal) => {
+        const response = await fetch(`${mirror}/${name}/sync`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: "{}",
+          signal,
+        });
+        if (!response.ok)
+          throw new Error(`提交同步失败 HTTP ${response.status}`);
+        const data = (await response.json()) as {
+          ok?: boolean;
+          logId?: string;
+        };
+        if (!data.ok || !data.logId) throw new Error("镜像未返回同步任务编号");
+        return data.logId;
+      },
+      deadline,
+      3,
+    );
     console.log(`同步日志 ${mirror}/-/package/${name}/syncs/${logId}/log`);
+    stage = `已提交同步，镜像 ${mirror} 暂未确认版本可见`;
+    startedAt = Date.now();
     await waitForVersion(mirror, name, version, deadline);
     console.log(`[npmmirror] ${name}@${version} 已同步`);
   } catch (error) {
+    const seconds = Math.round((Date.now() - startedAt) / 1000);
+    const reason = error instanceof Error ? error.message : String(error);
     console.warn(
-      `[npmmirror] ${name}@${version} 已发布到 npm，未确认镜像同步。可手动同步 https://npmmirror.com/sync/${name}`,
-      error,
+      `[npmmirror] ${name}@${version} ${stage}（等待 ${seconds} 秒）。最后一次结果：${reason}。可稍后手动同步 https://npmmirror.com/sync/${name}`,
     );
   }
 }
