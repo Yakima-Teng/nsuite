@@ -1,110 +1,14 @@
 import { parseEnvFiles } from "#lib/UtilsEnv";
+import { publishNpmPackage, syncNpmMirror } from "#lib/UtilsNpm";
 import { getDirname, resolvePath } from "#lib/UtilsPath";
-import { execSync } from "child_process";
-import { readFileSync } from "node:fs";
-import { setTimeout as delay } from "node:timers/promises";
 
-const __dirname = getDirname(import.meta.url);
-const envPath = resolvePath(__dirname, "../../tech/.env");
-
-const { parsed } = parseEnvFiles([envPath]);
-const NPM_TOKEN = parsed?.NPM_TOKEN || "";
-if (!NPM_TOKEN) {
-  throw new Error(`No NPM_TOKEN detected!`);
-}
-
-const { name, version } = JSON.parse(
-  readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-) as { name: string; version: string };
-
-process.env.NPM_TOKEN = NPM_TOKEN;
-execSync(
-  `npm config set //registry.npmjs.org/:_authToken=${NPM_TOKEN} && npm publish --registry=https://registry.npmjs.org/ --auth-type=legacy`,
-  {
-    stdio: "inherit",
-    env: process.env,
-  },
-);
-
-const mirror = "https://registry.npmmirror.com";
-
-async function retry<T>(
-  action: (signal: AbortSignal) => Promise<T>,
-  deadline: number,
-  attempts = Infinity,
-): Promise<T> {
-  while (true) {
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw new Error("等待版本同步超时");
-    try {
-      return await action(AbortSignal.timeout(Math.min(5000, remaining)));
-    } catch (error) {
-      if (--attempts <= 0 || Date.now() + 3000 >= deadline) throw error;
-      await delay(3000);
-    }
-  }
-}
-
-async function waitForVersion(
-  registry: string,
-  name: string,
-  version: string,
-  deadline: number,
-) {
-  console.log(`等待 ${registry} 提供 ${name}@${version}`);
-  await retry(async (signal) => {
-    const url = `${registry}/${name}/${version}?t=${Date.now()}`;
-    const response = await fetch(url, { signal });
-    if (response.status === 404)
-      throw new Error("目标版本暂不可见（HTTP 404）");
-    if (!response.ok) throw new Error(`查询版本失败 HTTP ${response.status}`);
-    const data = (await response.json()) as { version?: string };
-    if (data.version !== version) throw new Error("目标版本尚未生效");
-  }, deadline);
-}
-
-async function syncNpmMirror(name: string, version: string) {
-  const npmRegistry = "https://registry.npmjs.org";
-  let startedAt = Date.now();
-  let stage = `npm 官方源 ${npmRegistry} 尚未确认版本，未提交镜像同步`;
-  try {
-    await waitForVersion(npmRegistry, name, version, startedAt + 180_000);
-
-    startedAt = Date.now();
-    const deadline = startedAt + 60_000;
-    stage = `镜像 ${mirror} 同步提交失败`;
-    const logId = await retry(
-      async (signal) => {
-        const response = await fetch(`${mirror}/${name}/sync`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: "{}",
-          signal,
-        });
-        if (!response.ok)
-          throw new Error(`提交同步失败 HTTP ${response.status}`);
-        const data = (await response.json()) as {
-          ok?: boolean;
-          logId?: string;
-        };
-        if (!data.ok || !data.logId) throw new Error("镜像未返回同步任务编号");
-        return data.logId;
-      },
-      deadline,
-      3,
-    );
-    console.log(`同步日志 ${mirror}/-/package/${name}/syncs/${logId}/log`);
-    stage = `已提交同步，镜像 ${mirror} 暂未确认版本可见`;
-    startedAt = Date.now();
-    await waitForVersion(mirror, name, version, deadline);
-    console.log(`[npmmirror] ${name}@${version} 已同步`);
-  } catch (error) {
-    const seconds = Math.round((Date.now() - startedAt) / 1000);
-    const reason = error instanceof Error ? error.message : String(error);
-    console.warn(
-      `[npmmirror] ${name}@${version} ${stage}（等待 ${seconds} 秒）。最后一次结果：${reason}。可稍后手动同步 https://npmmirror.com/sync/${name}`,
-    );
-  }
-}
-
-await syncNpmMirror(name, version);
+const dir = getDirname(import.meta.url);
+const { parsed } = parseEnvFiles([resolvePath(dir, "../../tech/.env")]);
+const pkg = await publishNpmPackage({
+  cwd: resolvePath(dir, ".."),
+  token: parsed?.NPM_TOKEN || "",
+});
+console.log(`等待 npm 官方源提供 ${pkg.name}@${pkg.version}`);
+const result = await syncNpmMirror(pkg);
+if (result.ok) console.log(`[npmmirror] ${pkg.name}@${pkg.version} 已同步`);
+else console.warn(result.message);

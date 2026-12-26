@@ -9,3 +9,4 @@ import "#test/UtilsGit";
 import "#test/UtilsModule";
 import "#test/UtilsNetwork";
 import "#test/PackageEntrypoints";
+import "#test/UtilsNpm";

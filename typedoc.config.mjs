@@ -25,6 +25,7 @@ const config = {
     "Module",
     "Network",
     "Git",
+    "NPM",
   ],
   includeVersion: true,
   cleanOutputDir: true,
