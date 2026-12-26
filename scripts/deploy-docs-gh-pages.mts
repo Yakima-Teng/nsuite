@@ -4,20 +4,21 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { tmpdir } from "node:os";
 import { Dirent } from "node:fs";
+import { logInfo } from "../lib/UtilsLog.ts";
 
 const __filename: string = fileURLToPath(import.meta.url);
 const __dirname: string = dirname(__filename);
 const repoRoot: string = join(__dirname, "..");
 
 // 1. Find the version directory under ./docs/
-console.log("[1/2] Preparing deployment files...");
+logInfo("[1/2] Preparing deployment files...");
 const docsDir: string = join(repoRoot, "docs");
 
 const tmpDir: string = await mkdtemp(join(tmpdir(), "gh-pages-"));
 await cp(docsDir, tmpDir, { recursive: true });
 
 // 2. Init git, commit, force push to gh-pages
-console.log("[2/2] Force pushing to gh-pages branch...");
+logInfo("[2/2] Force pushing to gh-pages branch...");
 execSync("git init", { cwd: tmpDir, stdio: "pipe" });
 execSync("git add -A", { cwd: tmpDir, stdio: "pipe" });
 execSync('git commit -m "docs: update API documentation"', {
@@ -41,4 +42,4 @@ execSync("git push --force origin HEAD:gh-pages", {
 
 // Cleanup
 await rm(tmpDir, { force: true, recursive: true });
-console.log("Done! Docs deployed to gh-pages branch.");
+logInfo("Done! Docs deployed to gh-pages branch.");

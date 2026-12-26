@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import timers from "node:timers/promises";
+import { logInfo } from "./UtilsLog.js";
 
 const npmRegistry = "https://registry.npmjs.org";
 const defaultMirror = "https://registry.npmmirror.com";
@@ -164,7 +165,7 @@ export async function syncNpmMirror({
     stage = "mirror";
     startedAt = Date.now();
     const logUrl = `${mirror}/-/package/${pkg}/syncs/${encodeURIComponent(logId)}/log`;
-    console.log(`同步日志 ${logUrl}`);
+    logInfo(`同步日志 ${logUrl}`);
     await waitForVersion(mirror, deadline);
     return { ok: true, logUrl };
   } catch (error) {
